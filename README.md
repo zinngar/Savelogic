@@ -46,6 +46,7 @@ A world becomes **synced** on a computer once you upload it from there or downlo
 *   **Leaving the world** uploads it (if *Auto-upload* is on in Settings) and marks it as no longer in use. If you quit Minecraft before the progress bar finishes, it completes the upload first and then closes. If another computer saved a newer version in the meantime, the automatic upload doesn't overwrite it and tells you instead.
 *   **Uploading by hand** (*Save World to Cloud*) asks first if another computer saved a newer version: upload yours (theirs stays in history), upload yours as a separate world, or cancel.
 *   **Downloading a world you already have** asks whether to replace your copy (it's moved to `savelogic-backups/worlds` first) or keep both.
+*   **Before downloading,** SaveLogic checks there's enough free disk space for the download and the unpacked world, and tells you how much is needed if there isn't.
 *   **Version history:** *Load World from Cloud > Versions* lists the kept versions with when and where each was saved. Click one to restore it. *Settings > Keep versions* sets how many are kept (1, 3, 5 or 10). Each version takes space in your repository's releases.
 *   Give each computer a recognisable name in *Settings* so the history and warnings make sense.
 
