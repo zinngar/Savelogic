@@ -9,6 +9,7 @@ import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.client.screen.ChoiceScreen;
 import com.zinngar.savelogic.client.screen.ChoiceScreen.Choice;
 import com.zinngar.savelogic.setup.SetupInstaller;
+import com.zinngar.savelogic.util.DiskSpace;
 import com.zinngar.savelogic.util.WorldManifest;
 import com.zinngar.savelogic.util.WorldPackage;
 import com.zinngar.savelogic.util.XaeroWaypoints;
@@ -275,6 +276,16 @@ public class CloudSync {
                 // be applied in place: nothing is lost because the cloud already has this copy.
                 String have = replace ? unchangedSyncedStamp(local, world, status) : null;
                 Chain chain = GitHubStorageProvider.chain(world, version, have);
+                // The download goes to the temp folder, then unpacks next to the saves into about as much again.
+                String forWorld = "to load \"" + world.worldName() + "\"";
+                long download = chain.versions().stream().mapToLong(CloudSave::size).sum();
+                Path tempDir = Path.of(System.getProperty("java.io.tmpdir"));
+                if (DiskSpace.sameDisk(tempDir, savesDir)) {
+                    DiskSpace.require(savesDir, download * 2, forWorld);
+                } else {
+                    DiskSpace.require(tempDir, download, forWorld);
+                    DiskSpace.require(savesDir, download, forWorld);
+                }
                 for (int i = 0; i < chain.versions().size(); i++) {
                     CloudSave part = chain.versions().get(i);
                     Path zip = Files.createTempFile("savelogic-download", ".zip");
@@ -286,6 +297,14 @@ public class CloudSync {
                 }
 
                 Path target = chain.fromHave() ? local : incoming;
+                if (!chain.fromHave()) {
+                    // The world's own file list says exactly how big it is unpacked.
+                    WorldManifest whole = WorldPackage.read(zips.get(zips.size() - 1)).manifest();
+                    if (whole != null) {
+                        DiskSpace.require(savesDir, whole.files().values().stream()
+                                .mapToLong(WorldManifest.Entry::size).sum(), forWorld);
+                    }
+                }
                 status.phase("Unzipping", 0);
                 WorldPackage.Info last = null;
                 for (Path zip : zips) {
@@ -319,6 +338,10 @@ public class CloudSync {
             } catch (RuntimeException e) {
                 throw e;
             } catch (Exception e) {
+                if (String.valueOf(e.getMessage()).contains("No space left on device")) {
+                    throw new RuntimeException("Your disk is full, so \"" + world.worldName() + "\" couldn't be "
+                            + "unpacked. Free up some space and try again.", e);
+                }
                 throw new RuntimeException("Could not unpack world: " + e.getMessage(), e);
             }
         }).whenComplete((fetched, error) -> minecraft.execute(() -> {
