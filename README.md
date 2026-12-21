@@ -1,6 +1,6 @@
 # SaveLogic: Cloud Saves for Minecraft
 
-A Fabric mod for **Minecraft 26.3** that saves your singleplayer worlds to a **private GitHub repository** and loads them back on any computer.
+A Fabric mod for **Minecraft 26.3** that saves your singleplayer worlds to a **private GitHub repository**, a **folder** (such as a NAS share) or an **SFTP server**, and loads them back on any computer.
 
 **Download:** [Modrinth](https://modrinth.com/mod/savelogic) or [GitHub releases](https://github.com/zinngar/Savelogic/releases). Licensed under MIT.
 
@@ -8,7 +8,8 @@ A Fabric mod for **Minecraft 26.3** that saves your singleplayer worlds to a **p
 
 *   **Save to cloud:** pick a world and upload it. Uploading the same world again replaces the previous cloud copy.
 *   **Load from cloud:** download a world into your saves folder. Existing local worlds are never overwritten; a download that would clash gets a name like `My World (2)`.
-*   **Big worlds:** each world is stored as its own GitHub *release* and split into 1 GB parts, so there is no practical size limit, and old copies are deleted rather than piling up in git history.
+*   **Your choice of storage:** a private GitHub repository, a folder (a NAS share, another drive, or a synced folder like iCloud Drive or Dropbox), or an SFTP server. See [Where your saves are kept](#where-your-saves-are-kept).
+*   **Big worlds:** each world is split into 1 GB parts, so there is no practical size limit, and old copies are deleted rather than piling up.
 *   **Fast saves:** after a world's first upload, saving sends only the files that changed (usually a few MB instead of the whole world), and a computer that is already in step downloads only the changes.
 *   **Safe quitting:** if you close Minecraft while a cloud save is running, it finishes first and then closes (or you can quit right away). Closing the window from inside a synced world leaves the world and uploads it first.
 *   **Safe re-uploads:** the new copy is fully uploaded before the old one is removed, so a failed upload never loses your cloud save.
@@ -25,6 +26,8 @@ A Fabric mod for **Minecraft 26.3** that saves your singleplayer worlds to a **p
 
 ## Setup
 
+By default SaveLogic keeps your saves in a private GitHub repository. To use a NAS, another drive or an SFTP server instead, see [Where your saves are kept](#where-your-saves-are-kept).
+
 1.  **Create a private repository** on GitHub (for example `minecraft-saves`). It can be empty.
 2.  **Create a fine-grained personal access token:**
     *   GitHub **Settings** > **Developer settings** > **Personal access tokens** > **Fine-grained tokens** > **Generate new token**.
@@ -34,6 +37,16 @@ A Fabric mod for **Minecraft 26.3** that saves your singleplayer worlds to a **p
 3.  **In Minecraft:** on the title screen click the **☁** button next to Singleplayer, then **Settings**. Paste the repository URL and the token, press **Test**, then **Done**.
 
 Each world appears on your repository's **Releases** page as its own release, named after the world, with when it was last saved and its size. Don't delete those releases or their files; that is where your worlds live.
+
+## Where your saves are kept
+
+Choose with the **Storage** button at the top of *Settings*, fill in where, press **Test**, then **Done**. Every feature (version history, change-only uploads, locks, mods & configs, schematics) works the same way with each kind of storage.
+
+*   **GitHub:** a private repository and a token; see [Setup](#setup). Works from anywhere with internet.
+*   **Folder:** any folder this computer can open, for example a NAS share (on a Mac, *Finder > Go > Connect to Server*, then something like `/Volumes/NAS/Minecraft`; on Windows a mapped drive like `Z:\Minecraft`), an external drive, or a folder that iCloud Drive, Dropbox, OneDrive or Syncthing keeps the same on every computer. Each computer can use its own path to the same place. The folder itself has to exist: if it isn't there (say the NAS isn't connected), SaveLogic says so instead of saving to this computer's own disk. With sync apps, let a save finish syncing before playing the same world on another computer.
+*   **SFTP:** a server you reach over SSH, which most NAS boxes (Synology, QNAP, Unraid, TrueNAS) can turn on. Enter an address like `sftp://you@nas.local/volume1/minecraft` (add `:2222` after the host for another port; a path starting with `/~/` is inside your home folder) and your password. Leave the password empty to log in with this computer's SSH key from `~/.ssh` instead. Nothing needs to be connected or mounted first. SaveLogic remembers the server's identity the first time it connects, and refuses to send your saves if that changes later; if you replaced the server on purpose, delete `.savelogic/sftp_known_hosts` in your Minecraft folder.
+
+Inside the folder or on the server, each world is a folder of zip files plus a small `savelogic-group.json`. Don't edit or delete them while SaveLogic is using them. Switching storage doesn't move anything: upload your worlds again from *Choose Synced Worlds* to put them in the new place.
 
 ## Playing on several computers
 
@@ -137,7 +150,7 @@ If you find this mod useful, please consider supporting the developer:
 [<img src="https://img.shields.io/badge/Donate-PayPal-blue.svg?logo=paypal" alt="Donate via PayPal">](https://www.paypal.com/donate/?business=RQFEAWX7E39CG&no_recurring=0&item_name=Support+Savelogic+Development+&currency_code=AUD)
 ## Security
 
-Your token is stored encrypted in `config/savelogic.json`, with the key in `config/savelogic.key`. That keeps it from leaking if you share or screenshot your config, but anyone who can copy both files from your computer can use it.
+Your token (or SFTP password) is stored encrypted in `config/savelogic.json`, with the key in `config/savelogic.key`. That keeps it from leaking if you share or screenshot your config, but anyone who can copy both files from your computer can use it.
 
 *   **Use a fine-grained token limited to your saves repository**, so a leaked token can't touch anything else.
 *   **Keep the saves repository private.** *Settings > Test* warns you if it is public.

@@ -2,8 +2,8 @@ package com.zinngar.savelogic;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudSave;
-import com.zinngar.savelogic.GitHubStorageProvider.Lock;
+import com.zinngar.savelogic.CloudStorage.CloudSave;
+import com.zinngar.savelogic.CloudStorage.Lock;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;

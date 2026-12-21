@@ -1,6 +1,6 @@
 package com.zinngar.savelogic.client;
 
-import com.zinngar.savelogic.GitHubStorageProvider;
+import com.zinngar.savelogic.CloudStorage;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.schematics.SchematicSyncer;
 import com.zinngar.savelogic.schematics.SchematicSyncer.Summary;
@@ -46,10 +46,10 @@ public final class SchematicSync {
 
     /** Syncs now. A manual sync always reports its result; an automatic one only when something changed or failed. */
     public static void sync(boolean manual, Consumer<Summary> onDone) {
-        GitHubStorageProvider provider = CloudStorageManager.getProvider();
+        CloudStorage provider = CloudStorageManager.getProvider();
         if (provider == null) {
             if (manual) {
-                CloudSync.toast("Schematics not synced", "Set up your GitHub repository in SaveLogic settings.");
+                CloudSync.toast("Schematics not synced", "Choose where to keep your cloud saves in SaveLogic settings.");
             }
             return;
         }

@@ -3,9 +3,9 @@ package com.zinngar.savelogic.gametest;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpServer;
-import com.zinngar.savelogic.GitHubStorageProvider;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudWorld;
-import com.zinngar.savelogic.GitHubStorageProvider.Device;
+import com.zinngar.savelogic.CloudStorage;
+import com.zinngar.savelogic.CloudStorage.CloudWorld;
+import com.zinngar.savelogic.CloudStorage.Device;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.client.CloudSync;
 import com.zinngar.savelogic.client.SelfUpdate;
@@ -110,7 +110,7 @@ public class GalleryScreenshots implements FabricClientGameTest {
         copyTree(made, saves.resolve("Test World"));
         deleteTree(made);
 
-        GitHubStorageProvider github = new GitHubStorageProvider("o/r", "good-token");
+        CloudStorage github = CloudStorage.github("o/r", "good-token");
         upload(context, "Creative Build");
         upload(context, "Survival World");
         Path survival = saves.resolve("Survival World");

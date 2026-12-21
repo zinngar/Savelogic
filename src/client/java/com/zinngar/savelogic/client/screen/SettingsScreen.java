@@ -1,6 +1,6 @@
 package com.zinngar.savelogic.client.screen;
 
-import com.zinngar.savelogic.GitHubStorageProvider;
+import com.zinngar.savelogic.client.CloudStorageManager;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.backup.AutoBackupManager;
 import com.zinngar.savelogic.backup.BackupPruner;
@@ -25,9 +25,19 @@ public class SettingsScreen extends Screen {
     /** 0 keeps every backup. */
     private static final Integer[] KEEP_BACKUP_CHOICES = {1, 3, 5, 10, 0};
 
+    private static final String[] STORAGE_CHOICES = {Config.GITHUB, Config.FOLDER, Config.SFTP};
+
     private final Screen parent;
-    private EditBox repoUrlField;
-    private EditBox tokenField;
+    /** Which storage is chosen, and what is typed for each kind (kept while switching between them). */
+    private String storage;
+    private String repoUrl;
+    private String token;
+    private String folder;
+    private String sftpUrl;
+    private String sftpPassword;
+    private String device;
+    private EditBox locationField;
+    private EditBox secretField;
     private EditBox deviceField;
     private boolean automaticBackup;
     private boolean schematicsAutoSync;
@@ -48,6 +58,14 @@ public class SettingsScreen extends Screen {
         this.autoUpload = SaveLogic.CONFIG.autoUpload;
         this.keepVersions = SaveLogic.CONFIG.keepVersions;
         this.keepBackups = SaveLogic.CONFIG.keepBackups;
+        Config config = SaveLogic.CONFIG;
+        this.storage = config.storage;
+        this.repoUrl = config.github.repositoryUrl == null ? "" : config.github.repositoryUrl;
+        this.token = config.github.personalAccessToken == null ? "" : config.github.personalAccessToken;
+        this.folder = config.folderPath;
+        this.sftpUrl = config.sftp.url;
+        this.sftpPassword = config.sftp.password == null ? "" : config.sftp.password;
+        this.device = config.device().name();
         CompletableFuture.supplyAsync(() -> BackupPruner.describe(BackupPruner.sizeOf(AutoBackupManager.backupDir())))
                 .thenAccept(size -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
                     backupsSize = size;
@@ -59,31 +77,52 @@ public class SettingsScreen extends Screen {
 
     @Override
     protected void init() {
-        Config config = SaveLogic.CONFIG;
         int left = this.width / 2 - 150;
 
-        String repoUrl = repoUrlField != null ? repoUrlField.getValue() : config.github.repositoryUrl;
-        String token = tokenField != null ? tokenField.getValue() : config.github.personalAccessToken;
-        String device = deviceField != null ? deviceField.getValue() : config.device().name();
-
-        repoUrlField = new EditBox(this.font, left, 30, 220, 20, Component.translatable("savelogic.settings.repository"));
-        repoUrlField.setMaxLength(256);
-        repoUrlField.setHint(Component.literal("https://github.com/you/minecraft-saves"));
-        repoUrlField.setValue(repoUrl == null ? "" : repoUrl);
-        this.addRenderableWidget(repoUrlField);
+        // Storage: [GitHub / Folder / SFTP] [where] [Test]
+        this.addRenderableWidget(CycleButton.builder(SettingsScreen::storageName, storage)
+                .withValues(STORAGE_CHOICES)
+                .displayOnlyValue()
+                .create(left, 30, 70, 20, Component.literal("Storage"), (button, value) -> {
+                    storage = value;
+                    connectionStatus = Component.empty();
+                    this.rebuildWidgets();
+                }))
+                .setTooltip(Tooltip.create(Component.literal("Where your cloud saves are kept: a private GitHub repository, "
+                        + "a folder (a NAS share, another drive, or a synced folder like iCloud Drive or Dropbox), or an "
+                        + "SFTP server such as a NAS with SSH turned on.")));
+        locationField = new EditBox(this.font, left + 74, 30, 146, 20, locationLabel());
+        locationField.setMaxLength(512);
+        locationField.setHint(Component.literal(switch (storage) {
+            case Config.FOLDER -> System.getProperty("os.name", "").startsWith("Windows") ? "Z:\\Minecraft" : "/Volumes/NAS/Minecraft";
+            case Config.SFTP -> "sftp://you@nas.local/minecraft";
+            default -> "https://github.com/you/minecraft-saves";
+        }));
+        locationField.setValue(location());
+        locationField.setResponder(this::setLocation);
+        this.addRenderableWidget(locationField);
         this.addRenderableWidget(Button.builder(Component.translatable("savelogic.settings.test"), button -> testConnection())
                 .bounds(left + 224, 30, 76, 20).build());
 
-        tokenField = new EditBox(this.font, left, 64, 300, 20, Component.translatable("savelogic.settings.token"));
-        tokenField.setMaxLength(512);
-        tokenField.setHint(Component.literal("github_pat_..."));
-        tokenField.addFormatter((text, offset) -> FormattedCharSequence.forward("*".repeat(text.length()), Style.EMPTY));
-        tokenField.setValue(token == null ? "" : token);
-        this.addRenderableWidget(tokenField);
+        secretField = new EditBox(this.font, left, 64, 300, 20, secretLabel());
+        secretField.setMaxLength(512);
+        secretField.setHint(Component.literal(storage.equals(Config.SFTP) ? "" : "github_pat_..."));
+        secretField.addFormatter((text, offset) -> FormattedCharSequence.forward("*".repeat(text.length()), Style.EMPTY));
+        secretField.setValue(storage.equals(Config.SFTP) ? sftpPassword : token);
+        secretField.setResponder(value -> {
+            if (storage.equals(Config.SFTP)) {
+                sftpPassword = value;
+            } else {
+                token = value;
+            }
+        });
+        secretField.visible = !storage.equals(Config.FOLDER); // A folder needs no password.
+        this.addRenderableWidget(secretField);
 
         deviceField = new EditBox(this.font, left, 98, 300, 20, Component.translatable("savelogic.settings.device"));
         deviceField.setMaxLength(40);
         deviceField.setValue(device);
+        deviceField.setResponder(value -> device = value);
         this.addRenderableWidget(deviceField);
 
         this.addRenderableWidget(CycleButton.onOffBuilder(autoUpload)
@@ -109,15 +148,20 @@ public class SettingsScreen extends Screen {
                 .setTooltip(Tooltip.create(Component.literal("How many backups of each world, and of your mods, to keep in "
                         + "savelogic-backups. Older ones are deleted." + (backupsSize == null ? "" : " They use " + backupsSize + " now."))));
 
-        this.addRenderableWidget(Button.builder(Component.translatable("savelogic.settings.forget")
-                        .withStyle(ChatFormatting.RED), button -> confirmForget())
+        Button forget = this.addRenderableWidget(Button.builder(Component.literal(storage.equals(Config.SFTP)
+                                ? "Forget Password" : "Forget Token").withStyle(ChatFormatting.RED), button -> confirmForget())
                 .bounds(left, this.height - 50, 147, 20).build());
+        forget.visible = !storage.equals(Config.FOLDER);
 
         this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), button -> {
-            SaveLogic.CONFIG.github.repositoryUrl = repoUrlField.getValue().trim();
-            SaveLogic.CONFIG.github.personalAccessToken = tokenField.getValue().trim();
-            if (!deviceField.getValue().isBlank()) {
-                SaveLogic.CONFIG.deviceName = deviceField.getValue().trim();
+            SaveLogic.CONFIG.storage = storage;
+            SaveLogic.CONFIG.github.repositoryUrl = repoUrl.trim();
+            SaveLogic.CONFIG.github.personalAccessToken = token.trim();
+            SaveLogic.CONFIG.folderPath = folder.trim();
+            SaveLogic.CONFIG.sftp.url = sftpUrl.trim();
+            SaveLogic.CONFIG.sftp.password = sftpPassword; // Passwords may start or end with spaces.
+            if (!device.isBlank()) {
+                SaveLogic.CONFIG.deviceName = device.trim();
             }
             SaveLogic.CONFIG.autoUpload = autoUpload;
             SaveLogic.CONFIG.keepVersions = keepVersions;
@@ -137,26 +181,75 @@ public class SettingsScreen extends Screen {
                 .bounds(this.width / 2 - 100, this.height - 26, 200, 20).build());
     }
 
+    private static Component storageName(String kind) {
+        return Component.literal(switch (kind) {
+            case Config.FOLDER -> "Folder";
+            case Config.SFTP -> "SFTP";
+            default -> "GitHub";
+        });
+    }
+
+    private Component locationLabel() {
+        return Component.translatable(switch (storage) {
+            case Config.FOLDER -> "savelogic.settings.folder";
+            case Config.SFTP -> "savelogic.settings.sftp_url";
+            default -> "savelogic.settings.repository";
+        });
+    }
+
+    private Component secretLabel() {
+        return Component.translatable(storage.equals(Config.SFTP) ? "savelogic.settings.sftp_password" : "savelogic.settings.token");
+    }
+
+    private String location() {
+        return switch (storage) {
+            case Config.FOLDER -> folder;
+            case Config.SFTP -> sftpUrl;
+            default -> repoUrl;
+        };
+    }
+
+    private void setLocation(String value) {
+        switch (storage) {
+            case Config.FOLDER -> folder = value;
+            case Config.SFTP -> sftpUrl = value;
+            default -> repoUrl = value;
+        }
+    }
+
     private void testConnection() {
         connectionStatus = Component.literal("Testing...").withStyle(ChatFormatting.GRAY);
+        String kind = storage;
         // Test what is typed in the fields, not what was saved before.
-        new GitHubStorageProvider(repoUrlField.getValue(), tokenField.getValue()).testConnection()
+        CloudStorageManager.create(kind, location(), kind.equals(Config.SFTP) ? sftpPassword : token).testConnection()
                 .thenAccept(problem -> this.minecraft.execute(() -> connectionStatus = problem == null
-                        ? Component.literal("Connected! The token can write to this private repository.").withStyle(ChatFormatting.GREEN)
+                        ? Component.literal(switch (kind) {
+                            case Config.FOLDER -> "Connected! SaveLogic can write to this folder.";
+                            case Config.SFTP -> "Connected! SaveLogic can write to this folder on the server.";
+                            default -> "Connected! The token can write to this private repository.";
+                        }).withStyle(ChatFormatting.GREEN)
                         : Component.literal(problem).withStyle(ChatFormatting.RED)));
     }
 
     private void confirmForget() {
+        boolean sftp = storage.equals(Config.SFTP);
         this.minecraft.gui.setScreen(new ConfirmScreen(confirmed -> {
             if (confirmed) {
-                SaveLogic.CONFIG.github.personalAccessToken = "";
+                if (sftp) {
+                    SaveLogic.CONFIG.sftp.password = "";
+                    sftpPassword = "";
+                } else {
+                    SaveLogic.CONFIG.github.personalAccessToken = "";
+                    token = "";
+                }
                 SaveLogic.CONFIG.save();
-                tokenField.setValue("");
-                connectionStatus = Component.literal("Token removed from this computer.").withStyle(ChatFormatting.YELLOW);
+                connectionStatus = Component.literal((sftp ? "Password" : "Token") + " removed from this computer.")
+                        .withStyle(ChatFormatting.YELLOW);
             }
             this.minecraft.gui.setScreen(this);
-        }, Component.translatable("savelogic.settings.forget"),
-                Component.literal("Your cloud saves stay on GitHub; you will need to paste the token again to use them.")));
+        }, Component.literal(sftp ? "Forget Password" : "Forget Token"),
+                Component.literal(sftp ? "Your cloud saves stay on the server; you will need to enter the password again to use them."
+                        : "Your cloud saves stay on GitHub; you will need to paste the token again to use them.")));
     }
 
     @Override
@@ -169,8 +262,10 @@ public class SettingsScreen extends Screen {
         super.extractRenderState(graphics, mouseX, mouseY, delta);
         int left = this.width / 2 - 150;
         graphics.centeredText(this.font, this.title, this.width / 2, 8, 0xFFFFFFFF);
-        graphics.text(this.font, Component.translatable("savelogic.settings.repository"), left, 20, 0xFFA0A0A0);
-        graphics.text(this.font, Component.translatable("savelogic.settings.token"), left, 54, 0xFFA0A0A0);
+        graphics.text(this.font, locationLabel(), left, 20, 0xFFA0A0A0);
+        if (!storage.equals(Config.FOLDER)) {
+            graphics.text(this.font, secretLabel(), left, 54, 0xFFA0A0A0);
+        }
         graphics.text(this.font, Component.translatable("savelogic.settings.device"), left, 88, 0xFFA0A0A0);
         graphics.textWithWordWrap(this.font, connectionStatus, left, 192, 300, 0xFFFFFFFF);
     }

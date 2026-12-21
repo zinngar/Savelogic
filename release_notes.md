@@ -2,6 +2,7 @@
 
 * **Updated to Minecraft 26.3** (Fabric Loader 0.19.5+, Java 25). The same version is also available for Minecraft 1.21.11.
 * **Cloud saves actually upload now.** Fixed a crash when uploading (OkHttp's Kotlin dependency was missing from the jar) and tokens that were never decrypted after loading the config.
+* **Keep your saves on a NAS or your own server:** besides a private GitHub repository, *Settings > Storage* can now use a folder (a NAS share, another drive, or a synced folder like iCloud Drive or Dropbox) or an SFTP server. Everything works the same with each.
 * **Big worlds:** each world is stored as its own GitHub release, named after the world, and split into 1 GB parts instead of committed to the repo, which was capped at 100 MB and grew forever.
 * **Downloads over 1 MB work**, and they unzip into their own world folder instead of spilling into `saves/`.
 * **Progress bar for uploads and downloads** at the top of the menus (percent, MB, speed, time left), with the result shown when they finish.

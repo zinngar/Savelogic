@@ -1,26 +1,21 @@
 package com.zinngar.savelogic;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.zinngar.savelogic.storage.GitHubStore;
+import com.zinngar.savelogic.storage.Store;
+import com.zinngar.savelogic.storage.Store.Asset;
+import com.zinngar.savelogic.storage.Store.Group;
 import com.zinngar.savelogic.util.Progress;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.ByteBuffer;
-import java.net.URI;
-import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -38,34 +33,32 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Flow;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Stores each world as its own GitHub release in a private repository: the release is named after the world
- * (tag {@code savelogic-<world key>}) and holds the world zip as release assets.
+ * SaveLogic's cloud: worlds with their version history, schematics and setups, kept in a {@link Store} (GitHub
+ * releases, a folder such as a NAS share, or an SFTP server).
  * <p>
- * Release assets can be up to 2 GB each and, unlike files committed to the repo, deleting one actually frees
- * the space. Worlds are split into parts of {@link #PART_SIZE} so any size fits. Each upload is named
+ * Each world is its own group (tag {@code savelogic-<world key>}) holding the world zips. Worlds are split into
+ * parts of {@link #PART_SIZE} so any size fits. Each upload is named
  * {@code <world key>.<timestamp>.<part>-of-<count>.zip}; the new upload is completed before the previous one
  * is deleted, so a failed upload never removes the existing cloud copy.
  * <p>
  * Worlds keep their last few versions. Which computer uploaded each version, and which computer currently has
- * the world open (the "lock"), are kept in the release notes as hidden metadata ({@link WorldMeta}). Versions are
- * ordered by GitHub's upload time, so computers with different clocks or time zones agree on which is newest.
+ * the world open (the "lock"), are kept in the group's description as hidden metadata ({@link WorldMeta}). Versions
+ * are ordered by upload time.
  * <p>
- * A "setup" (the mods and config folders) is stored the same way in a release tagged
+ * A "setup" (the mods and config folders) is stored the same way in a group tagged
  * {@code savelogicsetup-<Minecraft version>}, which deliberately does not start with the world prefix.
  */
-public class GitHubStorageProvider {
+public class CloudStorage {
 
     private static final String TAG_PREFIX = "savelogic-";
     /** Early 2.0.0 builds kept every world in one shared release with this tag; it is still read and cleaned up. */
     private static final String SHARED_RELEASE_TAG = "savelogic-saves";
     private static final String SETUP_TAG_PREFIX = "savelogicsetup-";
-    /** All synced schematics live in one release; deliberately not starting with the world prefix. */
+    /** All synced schematics live in one group; deliberately not starting with the world prefix. */
     private static final String SCHEMATICS_TAG = "savelogicschematics";
     /** Schematic assets are named f<path key>.<content SHA-1>.bin; the label holds the real path. */
     private static final Pattern SCHEMATIC_ASSET = Pattern.compile("^f([0-9a-f]{8})\\.([0-9a-f]{40})\\.bin$");
@@ -79,15 +72,8 @@ public class GitHubStorageProvider {
     private static final Pattern ASSET_NAME =
             Pattern.compile("^(.+)\\.(\\d{14}|\\d{17})\\.(\\d+)-of-(\\d+)(?:\\.p(\\d{14}|\\d{17}))?\\.zip$");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
-    private static final Duration TRANSFER_TIMEOUT = Duration.ofHours(2);
-
-    private static final HttpClient HTTP = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(15))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
     private static final Gson GSON = new Gson();
 
-    /** One uploaded version of a world (or setup), made of one or more parts. device is "" when unknown. */
     /**
      * One uploaded version of a world (or setup), made of one or more parts. device is "" and lastPlayed 0 when
      * unknown. parent is null for a full copy, or the stamp of the version a "changes" upload builds on.
@@ -129,34 +115,24 @@ public class GitHubStorageProvider {
     /** This computer: a stable random id plus the name shown to the user. */
     public record Device(String id, String name) {}
 
-    /** label is the original world folder name, which GitHub keeps unaltered (asset names get rewritten). */
-    public record Asset(long id, String name, long size, String label, Instant created) {}
+    private final Store store;
 
-    private record Release(long id, String tag, String name, String body, List<Asset> assets) {}
-
-    private final String owner;
-    private final String repo;
-    private final String token;
-    private final String apiBase;
-    private final String uploadsBase;
-
-    public GitHubStorageProvider(String repositoryUrl, String token) {
-        // The system property only exists for SaveLogic's own tests, which run against a local fake GitHub.
-        this(repositoryUrl, token, System.getProperty("savelogic.testApiBase", "https://api.github.com"),
-                System.getProperty("savelogic.testApiBase", "https://uploads.github.com"));
+    public CloudStorage(Store store) {
+        this.store = store;
     }
 
-    GitHubStorageProvider(String repositoryUrl, String token, String apiBase, String uploadsBase) {
-        String[] parts = parseRepoUrl(repositoryUrl);
-        this.owner = parts[0];
-        this.repo = parts[1];
-        this.token = token == null ? "" : token.trim();
-        this.apiBase = apiBase;
-        this.uploadsBase = uploadsBase;
+    /** GitHub storage in a private repository. */
+    public static CloudStorage github(String repositoryUrl, String token) {
+        return new CloudStorage(new GitHubStore(repositoryUrl, token));
     }
 
     public boolean isConfigured() {
-        return !owner.isEmpty() && !repo.isEmpty() && !token.isEmpty();
+        return store.isConfigured();
+    }
+
+    /** Where saves go, for messages ("saved on GitHub"): "on GitHub", "in your folder" or "on the SFTP server". */
+    public String where() {
+        return store.where();
     }
 
     /**
@@ -173,14 +149,14 @@ public class GitHubStorageProvider {
                 String key = worldKey(worldName);
                 String tag = TAG_PREFIX + key;
                 List<Path> parts = splitIfNeeded(zipFile, tempParts);
-                List<Release> releases = listSaveReleases();
-                Release existing = releases.stream().filter(r -> r.tag().equals(tag)).findFirst().orElse(null);
-                long release = existing != null ? existing.id() : createRelease(tag, worldName, "Minecraft world uploaded by SaveLogic.");
+                List<Group> groups = store.listGroups(TAG_PREFIX);
+                Group existing = groups.stream().filter(g -> g.tag().equals(tag)).findFirst().orElse(null);
+                String group = existing != null ? existing.id() : store.createGroup(tag, worldName, "Minecraft world uploaded by SaveLogic.");
 
-                String stamp = uploadParts(release, key, worldName, parts, parent, List.of(), progress);
+                String stamp = uploadParts(group, key, worldName, parts, parent, List.of(), progress);
 
                 // Retention: keep the newest versions and everything they build on; the rest, and unfinished uploads, go.
-                List<Asset> ours = new ArrayList<>(releases.stream().flatMap(r -> r.assets().stream())
+                List<Asset> ours = new ArrayList<>(groups.stream().flatMap(g -> g.assets().stream())
                         .filter(asset -> worldKeyOf(asset.name()).equals(key)).toList());
                 List<CloudSave> versions = groupVersions(ours).getOrDefault(key, List.of());
                 Set<String> keep = new HashSet<>();
@@ -198,7 +174,7 @@ public class GitHubStorageProvider {
                 }
                 List<Asset> toDelete = ours.stream().filter(asset -> !keep.contains(stampOf(asset.name()))).toList();
                 for (Asset asset : toDelete) {
-                    deleteAsset(asset.id());
+                    store.deleteAsset(asset.id());
                 }
 
                 WorldMeta meta = existing != null ? WorldMeta.parse(existing.body()) : new WorldMeta();
@@ -207,9 +183,10 @@ public class GitHubStorageProvider {
                 if (meta.lock != null && meta.lock.deviceId().equals(device.id())) {
                     meta.lock = null;
                 }
-                describeWorld(release, worldName, key, meta);
-                removeEmptySharedRelease(releases, toDelete);
-                SaveLogic.LOGGER.info("Uploaded {} to GitHub in {} part(s) as version {}", worldName, parts.size(), stamp);
+                describeWorld(group, worldName, key, meta);
+                removeEmptySharedGroup(groups, toDelete);
+                SaveLogic.LOGGER.info("Uploaded {} {} in {} part(s) as version {}", worldName, store.where(),
+                        parts.size(), stamp);
                 return stamp;
             } catch (IOException | InterruptedException e) {
                 throw new RuntimeException(e.getMessage(), e);
@@ -223,12 +200,12 @@ public class GitHubStorageProvider {
     public CompletableFuture<List<CloudWorld>> listWorlds() {
         return CompletableFuture.supplyAsync(() -> {
             try {
-                List<Release> releases = listSaveReleases();
-                Map<String, List<CloudSave>> byKey = groupVersions(releases.stream().flatMap(r -> r.assets().stream()).toList());
+                List<Group> groups = store.listGroups(TAG_PREFIX);
+                Map<String, List<CloudSave>> byKey = groupVersions(groups.stream().flatMap(g -> g.assets().stream()).toList());
                 List<CloudWorld> worlds = new ArrayList<>();
                 byKey.forEach((key, versions) -> {
-                    Release release = releases.stream().filter(r -> r.tag().equals(TAG_PREFIX + key)).findFirst().orElse(null);
-                    WorldMeta meta = release != null ? WorldMeta.parse(release.body()) : new WorldMeta();
+                    Group group = groups.stream().filter(g -> g.tag().equals(TAG_PREFIX + key)).findFirst().orElse(null);
+                    WorldMeta meta = group != null ? WorldMeta.parse(group.body()) : new WorldMeta();
                     List<CloudSave> named = versions.stream().map(v -> v.withMeta(meta.versions.get(v.stamp()))).toList();
                     worlds.add(new CloudWorld(named.get(0).worldName(), key, named, meta.lock));
                 });
@@ -241,16 +218,16 @@ public class GitHubStorageProvider {
     }
 
     /**
-     * One world's versions and lock, reading only that world's release (and the old shared release if needed), which
-     * is much quicker than {@link #listWorlds()} when a repository holds many worlds. Empty if it isn't in the cloud.
+     * One world's versions and lock, reading only that world's group (and the old shared release if needed), which
+     * is much quicker than {@link #listWorlds()} when the cloud holds many worlds. Empty if it isn't in the cloud.
      */
     public CompletableFuture<Optional<CloudWorld>> findWorld(String worldName) {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 String key = worldKey(worldName);
-                Release release = findReleaseByTag(TAG_PREFIX + key);
-                List<Asset> assets = new ArrayList<>(release != null ? release.assets() : List.of());
-                Release shared = findReleaseByTag(SHARED_RELEASE_TAG);
+                Group group = store.findGroup(TAG_PREFIX + key);
+                List<Asset> assets = new ArrayList<>(group != null ? group.assets() : List.of());
+                Group shared = store.findGroup(SHARED_RELEASE_TAG);
                 if (shared != null) {
                     assets.addAll(shared.assets());
                 }
@@ -258,7 +235,7 @@ public class GitHubStorageProvider {
                 if (versions == null) {
                     return Optional.empty();
                 }
-                WorldMeta meta = release != null ? WorldMeta.parse(release.body()) : new WorldMeta();
+                WorldMeta meta = group != null ? WorldMeta.parse(group.body()) : new WorldMeta();
                 List<CloudSave> named = versions.stream().map(v -> v.withMeta(meta.versions.get(v.stamp()))).toList();
                 return Optional.of(new CloudWorld(named.get(0).worldName(), key, named, meta.lock));
             } catch (IOException | InterruptedException e) {
@@ -312,11 +289,11 @@ public class GitHubStorageProvider {
         return CompletableFuture.runAsync(() -> {
             try {
                 String key = worldKey(worldName);
-                Release release = findReleaseByTag(TAG_PREFIX + key);
-                if (release == null) {
+                Group group = store.findGroup(TAG_PREFIX + key);
+                if (group == null) {
                     return;
                 }
-                WorldMeta meta = WorldMeta.parse(release.body());
+                WorldMeta meta = WorldMeta.parse(group.body());
                 if (locked) {
                     meta.lock = new Lock(device.id(), device.name(), System.currentTimeMillis());
                 } else if (meta.lock != null && meta.lock.deviceId().equals(device.id())) {
@@ -324,71 +301,80 @@ public class GitHubStorageProvider {
                 } else {
                     return; // Not ours to release.
                 }
-                describeWorld(release.id(), release.name(), key, meta, release.assets());
+                describeWorld(group.id(), group.name(), key, meta, group.assets());
             } catch (IOException | InterruptedException e) {
                 throw new RuntimeException(e.getMessage(), e);
             }
         });
     }
 
-    private void describeWorld(long releaseId, String worldName, String key, WorldMeta meta) throws IOException, InterruptedException {
-        describeWorld(releaseId, worldName, key, meta, listAssets(releaseId));
+    private void describeWorld(String groupId, String worldName, String key, WorldMeta meta) throws IOException, InterruptedException {
+        describeWorld(groupId, worldName, key, meta, store.listAssets(groupId));
     }
 
-    private void describeWorld(long releaseId, String worldName, String key, WorldMeta meta, List<Asset> assets)
+    private void describeWorld(String groupId, String worldName, String key, WorldMeta meta, List<Asset> assets)
             throws IOException, InterruptedException {
         List<CloudSave> versions = groupVersions(assets).getOrDefault(key, List.of());
-        describeRelease(releaseId, worldName, WorldMeta.render(worldName, versions, meta));
+        store.describeGroup(groupId, worldName, WorldMeta.render(worldName, versions, meta));
+    }
+
+    /** Deletes the old shared release once every world in it has moved to its own group. */
+    private void removeEmptySharedGroup(List<Group> groups, List<Asset> deleted) throws IOException, InterruptedException {
+        for (Group group : groups) {
+            if (group.tag().equals(SHARED_RELEASE_TAG) && deleted.containsAll(group.assets())) {
+                store.deleteGroup(group);
+            }
+        }
     }
 
     // --- Schematics ---
 
     /** One schematic in the cloud: its path inside the schematics folder and the SHA-1 of its contents. */
-    public record SchematicFile(long assetId, String path, String sha1, long size) {}
+    public record SchematicFile(String assetId, String path, String sha1, long size) {}
 
     /**
-     * The cloud's schematics. releaseId is null until the first upload. devices maps a path to the name of the
+     * The cloud's schematics. groupId is null until the first upload. devices maps a path to the name of the
      * computer that last uploaded it (for naming kept-both copies).
      */
-    public record SchematicCloud(Long releaseId, List<SchematicFile> files, Map<String, String> devices) {}
+    public record SchematicCloud(String groupId, List<SchematicFile> files, Map<String, String> devices) {}
 
     public SchematicCloud listSchematics() throws IOException, InterruptedException {
-        Release release = findReleaseByTag(SCHEMATICS_TAG);
-        if (release == null) {
+        Group group = store.findGroup(SCHEMATICS_TAG);
+        if (group == null) {
             return new SchematicCloud(null, List.of(), Map.of());
         }
         List<SchematicFile> files = new ArrayList<>();
-        for (Asset asset : release.assets()) {
+        for (Asset asset : group.assets()) {
             Matcher matcher = SCHEMATIC_ASSET.matcher(asset.name());
             if (matcher.matches() && !asset.label().isEmpty()) {
                 files.add(new SchematicFile(asset.id(), asset.label(), matcher.group(2), asset.size()));
             }
         }
         Map<String, String> devices = new LinkedHashMap<>();
-        Matcher meta = SCHEMATICS_META.matcher(release.body());
+        Matcher meta = SCHEMATICS_META.matcher(group.body());
         if (meta.find()) {
             try {
                 JsonObject json = GSON.fromJson(new String(Base64.getDecoder().decode(meta.group(1)), StandardCharsets.UTF_8), JsonObject.class);
                 json.entrySet().forEach(e -> devices.put(e.getKey(), e.getValue().getAsString()));
             } catch (RuntimeException e) {
-                SaveLogic.LOGGER.warn("Ignoring unreadable schematics data in release notes");
+                SaveLogic.LOGGER.warn("Ignoring unreadable schematics data in the cloud");
             }
         }
-        return new SchematicCloud(release.id(), files, devices);
+        return new SchematicCloud(group.id(), files, devices);
     }
 
-    public long ensureSchematicsRelease(SchematicCloud cloud) throws IOException, InterruptedException {
-        return cloud.releaseId() != null ? cloud.releaseId()
-                : createRelease(SCHEMATICS_TAG, "Schematics", "Litematica schematics synced by SaveLogic.");
+    public String ensureSchematicsGroup(SchematicCloud cloud) throws IOException, InterruptedException {
+        return cloud.groupId() != null ? cloud.groupId()
+                : store.createGroup(SCHEMATICS_TAG, "Schematics", "Litematica schematics synced by SaveLogic.");
     }
 
     /** Uploads one schematic under its path. Older uploads of the same path are removed by the caller. */
-    public void uploadSchematic(long releaseId, String path, String sha1, Path file) throws IOException, InterruptedException {
-        uploadAsset(releaseId, "f" + pathKey(path) + "." + sha1 + ".bin", path, file, Progress.NONE);
+    public void uploadSchematic(String groupId, String path, String sha1, Path file) throws IOException, InterruptedException {
+        store.uploadAsset(groupId, "f" + pathKey(path) + "." + sha1 + ".bin", path, file, Progress.NONE);
     }
 
     public void deleteSchematic(SchematicFile file) throws IOException, InterruptedException {
-        deleteAsset(file.assetId());
+        store.deleteAsset(file.assetId());
     }
 
     /** Downloads a schematic and checks its contents against the fingerprint in its name. */
@@ -400,7 +386,7 @@ public class GitHubStorageProvider {
             throw new IllegalStateException(e);
         }
         Files.createDirectories(target.getParent());
-        try (InputStream in = openAsset(file.assetId()); OutputStream out = Files.newOutputStream(target)) {
+        try (InputStream in = store.openAsset(file.assetId()); OutputStream out = Files.newOutputStream(target)) {
             byte[] buffer = new byte[1 << 16];
             int read;
             while ((read = in.read(buffer)) > 0) {
@@ -414,8 +400,8 @@ public class GitHubStorageProvider {
         }
     }
 
-    /** Rewrites the schematics release notes: a readable list plus which computer last saved each schematic. */
-    public void describeSchematics(long releaseId, List<String> paths, Map<String, String> devices)
+    /** Rewrites the schematics description: a readable list plus which computer last saved each schematic. */
+    public void describeSchematics(String groupId, List<String> paths, Map<String, String> devices)
             throws IOException, InterruptedException {
         StringBuilder text = new StringBuilder("Litematica schematics synced by SaveLogic (" + paths.size() + ").\n\n");
         for (String path : paths) {
@@ -426,7 +412,7 @@ public class GitHubStorageProvider {
         devices.forEach(json::addProperty);
         text.append("<!-- savelogic-schematics:")
                 .append(Base64.getEncoder().encodeToString(GSON.toJson(json).getBytes(StandardCharsets.UTF_8))).append(" -->");
-        describeRelease(releaseId, "Schematics", text.toString());
+        store.describeGroup(groupId, "Schematics", text.toString());
     }
 
     private static String pathKey(String path) {
@@ -444,11 +430,11 @@ public class GitHubStorageProvider {
     public CompletableFuture<Optional<CloudSave>> findSetup(String minecraftVersion) {
         return CompletableFuture.supplyAsync(() -> {
             try {
-                Release release = findReleaseByTag(setupTag(minecraftVersion));
-                if (release == null) {
+                Group group = store.findGroup(setupTag(minecraftVersion));
+                if (group == null) {
                     return Optional.empty();
                 }
-                return groupSaves(release.assets()).stream().findFirst();
+                return groupSaves(group.assets()).stream().findFirst();
             } catch (IOException | InterruptedException e) {
                 throw new RuntimeException(e.getMessage(), e);
             }
@@ -463,12 +449,12 @@ public class GitHubStorageProvider {
                 String tag = setupTag(minecraftVersion);
                 String name = setupName(minecraftVersion);
                 List<Path> parts = splitIfNeeded(zipFile, tempParts);
-                Release existing = findReleaseByTag(tag);
-                long release = existing != null ? existing.id() : createRelease(tag, name, "Mods and configs uploaded by SaveLogic.");
+                Group existing = store.findGroup(tag);
+                String group = existing != null ? existing.id() : store.createGroup(tag, name, "Mods and configs uploaded by SaveLogic.");
                 List<Asset> previous = existing != null ? existing.assets() : List.of();
 
-                uploadParts(release, setupKey(minecraftVersion), name, parts, null, previous, progress);
-                describeRelease(release, name, "Mods and configs for **Minecraft " + minecraftVersion + "**, uploaded by SaveLogic.\n\n"
+                uploadParts(group, setupKey(minecraftVersion), name, parts, null, previous, progress);
+                store.describeGroup(group, name, "Mods and configs for **Minecraft " + minecraftVersion + "**, uploaded by SaveLogic.\n\n"
                         + lastSavedLine(Files.size(zipFile), parts.size()) + "\n\n" + notes
                         + "\n\nDon't edit or delete the attached files; install this setup from Cloud Saves in Minecraft.");
                 SaveLogic.LOGGER.info("Uploaded setup for Minecraft {} in {} part(s)", minecraftVersion, parts.size());
@@ -502,18 +488,18 @@ public class GitHubStorageProvider {
      * Uploads the parts as a new copy, then deletes the given previous assets, so a failed upload keeps the old
      * copy. Returns the new copy's stamp.
      */
-    private String uploadParts(long release, String key, String label, List<Path> parts, String parent, List<Asset> previous,
+    private String uploadParts(String group, String key, String label, List<Path> parts, String parent, List<Asset> previous,
                                Progress progress) throws IOException, InterruptedException {
         String stamp = LocalDateTime.now().format(STAMP);
         for (int i = 0; i < parts.size(); i++) {
             Path part = parts.get(i);
             progress.phase(parts.size() > 1 ? "Uploading part " + (i + 1) + " of " + parts.size() : "Uploading", Files.size(part));
             String name = key + "." + stamp + "." + (i + 1) + "-of-" + parts.size() + (parent != null ? ".p" + parent : "") + ".zip";
-            uploadAsset(release, name, label, part, progress);
+            store.uploadAsset(group, name, label, part, progress);
         }
         progress.phase("Finishing up", 0);
         for (Asset asset : previous) {
-            deleteAsset(asset.id());
+            store.deleteAsset(asset.id());
         }
         return stamp;
     }
@@ -542,7 +528,7 @@ public class GitHubStorageProvider {
                     Asset part = save.parts().get(i);
                     progress.phase(count > 1 ? "Downloading part " + (i + 1) + " of " + count : "Downloading", part.size());
                     long done = 0;
-                    try (InputStream in = openAsset(part.id())) {
+                    try (InputStream in = store.openAsset(part.id())) {
                         int read;
                         while ((read = in.read(buffer)) > 0) {
                             out.write(buffer, 0, read);
@@ -560,216 +546,14 @@ public class GitHubStorageProvider {
         });
     }
 
-    /** Returns null if the token can write to the repository, otherwise a message explaining what is wrong. */
+    /** Null if the storage works for SaveLogic, otherwise a message explaining what is wrong. */
     public CompletableFuture<String> testConnection() {
-        return CompletableFuture.supplyAsync(() -> {
-            if (!isConfigured()) {
-                return "Enter a repository URL and token first.";
-            }
-            try {
-                HttpResponse<String> response = send(api("").GET());
-                if (response.statusCode() == 404) {
-                    return explainNotFound();
-                }
-                if (response.statusCode() != 200) {
-                    return describeError("connect", response);
-                }
-                JsonObject repoJson = GSON.fromJson(response.body(), JsonObject.class);
-                JsonObject permissions = repoJson.getAsJsonObject("permissions");
-                if (permissions != null && !permissions.get("push").getAsBoolean()) {
-                    return "Token can read the repository but cannot write to it.";
-                }
-                if (!repoJson.get("private").getAsBoolean()) {
-                    return "Connected, but the repository is PUBLIC. Anyone could download your worlds.";
-                }
-                return null;
-            } catch (IOException | InterruptedException e) {
-                return "Could not reach GitHub: " + e.getMessage();
-            }
-        });
-    }
-
-    /**
-     * GitHub answers 404 (not 403) when a token isn't allowed to see a private repository, so check whether the
-     * token itself works to tell a wrong URL / missing repository access apart from a bad token.
-     */
-    private String explainNotFound() throws IOException, InterruptedException {
-        String repoName = owner + "/" + repo;
-        HttpResponse<String> user = send(authorized(HttpRequest.newBuilder(URI.create(apiBase + "/user"))).GET());
-        if (user.statusCode() != 200) {
-            return describeError("sign in", user);
-        }
-        String login = GSON.fromJson(user.body(), JsonObject.class).get("login").getAsString();
-        return "The token works (signed in as " + login + ") but can't see " + repoName + ". Check the URL, and on GitHub "
-                + "edit the token: Repository access > Only select repositories > add " + repoName
-                + ", and Permissions > Contents > Read and write.";
-    }
-
-    // --- Releases and assets ---
-
-    /** Lists the releases made by SaveLogic, with their assets. */
-    private List<Release> listSaveReleases() throws IOException, InterruptedException {
-        List<Release> releases = new ArrayList<>();
-        for (int page = 1; ; page++) {
-            HttpResponse<String> response = send(api("/releases?per_page=100&page=" + page).GET());
-            if (response.statusCode() != 200) {
-                throw new IOException(describeError("list saves", response));
-            }
-            JsonArray array = GSON.fromJson(response.body(), JsonArray.class);
-            for (JsonElement element : array) {
-                JsonObject json = element.getAsJsonObject();
-                String tag = json.get("tag_name").getAsString();
-                if (tag.startsWith(TAG_PREFIX)) {
-                    releases.add(toRelease(json));
-                }
-            }
-            if (array.size() < 100) {
-                return releases;
-            }
-        }
-    }
-
-    private Release findReleaseByTag(String tag) throws IOException, InterruptedException {
-        HttpResponse<String> response = send(api("/releases/tags/" + encode(tag)).GET());
-        if (response.statusCode() == 404) {
-            if (send(api("").GET()).statusCode() == 200) {
-                return null; // Repository is fine; this release just doesn't exist yet.
-            }
-            throw new IOException(describeError("open repository", response));
-        }
-        if (response.statusCode() != 200) {
-            throw new IOException(describeError("find release", response));
-        }
-        return toRelease(GSON.fromJson(response.body(), JsonObject.class));
-    }
-
-    private Release toRelease(JsonObject json) throws IOException, InterruptedException {
-        long id = json.get("id").getAsLong();
-        return new Release(id, json.get("tag_name").getAsString(), stringOrEmpty(json, "name"), stringOrEmpty(json, "body"),
-                listAssets(id));
-    }
-
-    private static String stringOrEmpty(JsonObject json, String field) {
-        JsonElement value = json.get(field);
-        return value == null || value.isJsonNull() ? "" : value.getAsString();
-    }
-
-    private long createRelease(String tag, String name, String description) throws IOException, InterruptedException {
-        JsonObject body = new JsonObject();
-        body.addProperty("tag_name", tag);
-        body.addProperty("name", name);
-        body.addProperty("body", description);
-        body.addProperty("make_latest", "false");
-
-        HttpResponse<String> response = send(api("/releases").POST(jsonBody(body)));
-        if (response.statusCode() == 422 && createInitialCommit()) {
-            // A release needs a commit to tag, and brand-new repositories have none.
-            response = send(api("/releases").POST(jsonBody(body)));
-        }
-        if (response.statusCode() != 201) {
-            throw new IOException(describeError("create a release for " + name, response));
-        }
-        return GSON.fromJson(response.body(), JsonObject.class).get("id").getAsLong();
-    }
-
-    /** Keeps the release's name and notes in sync with the latest upload, for the repository's Releases page. */
-    private void describeRelease(long releaseId, String name, String description) throws IOException, InterruptedException {
-        JsonObject body = new JsonObject();
-        body.addProperty("name", name);
-        body.addProperty("body", description);
-        HttpResponse<String> response = send(api("/releases/" + releaseId).method("PATCH", jsonBody(body)));
-        if (response.statusCode() != 200) {
-            SaveLogic.LOGGER.warn("Could not update release notes: {}", describeError("update release", response));
-        }
-    }
-
-    /** Deletes the old shared release (and its tag) once every world in it has moved to its own release. */
-    private void removeEmptySharedRelease(List<Release> releases, List<Asset> deleted) throws IOException, InterruptedException {
-        for (Release release : releases) {
-            if (release.tag().equals(SHARED_RELEASE_TAG) && deleted.containsAll(release.assets())) {
-                send(api("/releases/" + release.id()).DELETE());
-                send(api("/git/refs/tags/" + SHARED_RELEASE_TAG).DELETE());
-            }
-        }
-    }
-
-    private boolean createInitialCommit() throws IOException, InterruptedException {
-        JsonObject body = new JsonObject();
-        body.addProperty("message", "Set up SaveLogic cloud saves");
-        body.addProperty("content", Base64.getEncoder().encodeToString(
-                "# Minecraft saves\n\nWorlds uploaded by SaveLogic are stored under Releases.\n"
-                        .getBytes(StandardCharsets.UTF_8)));
-        return send(api("/contents/README.md").PUT(jsonBody(body))).statusCode() == 201;
-    }
-
-    private List<Asset> listAssets(long releaseId) throws IOException, InterruptedException {
-        List<Asset> assets = new ArrayList<>();
-        for (int page = 1; ; page++) {
-            HttpResponse<String> response = send(api("/releases/" + releaseId + "/assets?per_page=100&page=" + page).GET());
-            if (response.statusCode() != 200) {
-                throw new IOException(describeError("list saves", response));
-            }
-            JsonArray array = GSON.fromJson(response.body(), JsonArray.class);
-            for (JsonElement element : array) {
-                JsonObject json = element.getAsJsonObject();
-                assets.add(new Asset(json.get("id").getAsLong(), json.get("name").getAsString(), json.get("size").getAsLong(),
-                        stringOrEmpty(json, "label"), Instant.parse(json.get("created_at").getAsString())));
-            }
-            if (array.size() < 100) {
-                return assets;
-            }
-        }
-    }
-
-    private void uploadAsset(long releaseId, String name, String label, Path file, Progress progress) throws IOException, InterruptedException {
-        URI uri = URI.create(uploadsBase + "/repos/" + encode(owner) + "/" + encode(repo)
-                + "/releases/" + releaseId + "/assets?name=" + encode(name) + "&label=" + encode(label));
-        HttpRequest.Builder request = authorized(HttpRequest.newBuilder(uri))
-                .timeout(TRANSFER_TIMEOUT)
-                .header("Content-Type", "application/zip")
-                .POST(counting(HttpRequest.BodyPublishers.ofFile(file), progress));
-        HttpResponse<String> response = send(request);
-        if (response.statusCode() != 201) {
-            throw new IOException(describeError("upload", response));
-        }
-    }
-
-    private void deleteAsset(long assetId) throws IOException, InterruptedException {
-        HttpResponse<String> response = send(api("/releases/assets/" + assetId).DELETE());
-        if (response.statusCode() != 204 && response.statusCode() != 404) {
-            SaveLogic.LOGGER.warn("Could not delete old cloud save part {}: {}", assetId, describeError("delete", response));
-        }
-    }
-
-    private InputStream openAsset(long assetId) throws IOException, InterruptedException {
-        HttpRequest request = api("/releases/assets/" + assetId)
-                // setHeader, not header: the default Accept would otherwise also be sent, and GitHub then
-                // returns the asset's JSON description instead of the file.
-                .setHeader("Accept", "application/octet-stream")
-                .timeout(TRANSFER_TIMEOUT)
-                .GET().build();
-        HttpResponse<InputStream> response = HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        // GitHub answers with a redirect to a pre-signed storage URL, which must be fetched without our token.
-        if (response.statusCode() / 100 == 3) {
-            response.body().close();
-            String location = response.headers().firstValue("Location")
-                    .orElseThrow(() -> new IOException("GitHub download redirect had no location"));
-            response = HTTP.send(HttpRequest.newBuilder(URI.create(location)).timeout(TRANSFER_TIMEOUT).GET().build(),
-                    HttpResponse.BodyHandlers.ofInputStream());
-        }
-        if (response.statusCode() != 200) {
-            String body;
-            try (InputStream in = response.body()) {
-                body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-            }
-            throw new IOException("GitHub download failed (HTTP " + response.statusCode() + "): " + body);
-        }
-        return response.body();
+        return CompletableFuture.supplyAsync(store::testConnection);
     }
 
     // --- Naming ---
 
-    /** Builds a stable, asset-safe key for a world folder name (GitHub rewrites spaces and symbols in asset names). */
+    /** Builds a stable, file-name-safe key for a world folder name (GitHub rewrites spaces and symbols in asset names). */
     public static String worldKey(String worldName) {
         String safe = worldName.replaceAll("[^A-Za-z0-9_-]", "_");
         if (safe.length() > 60) {
@@ -801,7 +585,7 @@ public class GitHubStorageProvider {
         return saves;
     }
 
-    /** Every complete upload for each key, newest first by GitHub upload time. Unfinished uploads are left out. */
+    /** Every complete upload for each key, newest first by upload time. Unfinished uploads are left out. */
     static Map<String, List<CloudSave>> groupVersions(List<Asset> assets) {
         // key -> stamp -> parts (indexed by part number); stamp -> parent stamp for changes uploads
         Map<String, Map<String, Asset[]>> uploads = new LinkedHashMap<>();
@@ -875,93 +659,5 @@ public class GitHubStorageProvider {
             out.write(buffer, 0, read);
             remaining -= read;
         }
-    }
-
-    // --- HTTP helpers ---
-
-    private HttpRequest.Builder api(String path) {
-        URI uri = URI.create(apiBase + "/repos/" + encode(owner) + "/" + encode(repo) + path);
-        return authorized(HttpRequest.newBuilder(uri)).timeout(Duration.ofMinutes(1));
-    }
-
-    private HttpRequest.Builder authorized(HttpRequest.Builder builder) {
-        return builder
-                .header("Authorization", "Bearer " + token)
-                .header("Accept", "application/vnd.github+json")
-                .header("X-GitHub-Api-Version", "2022-11-28")
-                .header("User-Agent", "SaveLogic-Minecraft-Mod");
-    }
-
-    /** Wraps a body publisher so progress sees each chunk as the HTTP client takes it to send. */
-    private static HttpRequest.BodyPublisher counting(HttpRequest.BodyPublisher inner, Progress progress) {
-        return new HttpRequest.BodyPublisher() {
-            @Override
-            public long contentLength() {
-                return inner.contentLength();
-            }
-
-            @Override
-            public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
-                AtomicLong sent = new AtomicLong();
-                inner.subscribe(new Flow.Subscriber<ByteBuffer>() {
-                    @Override public void onSubscribe(Flow.Subscription subscription) { subscriber.onSubscribe(subscription); }
-                    @Override public void onNext(ByteBuffer item) {
-                        progress.bytes(sent.addAndGet(item.remaining()));
-                        subscriber.onNext(item);
-                    }
-                    @Override public void onError(Throwable throwable) { subscriber.onError(throwable); }
-                    @Override public void onComplete() { subscriber.onComplete(); }
-                });
-            }
-        };
-    }
-
-    private static HttpRequest.BodyPublisher jsonBody(JsonObject json) {
-        return HttpRequest.BodyPublishers.ofString(GSON.toJson(json));
-    }
-
-    private HttpResponse<String> send(HttpRequest.Builder builder) throws IOException, InterruptedException {
-        return HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-    }
-
-    private static String encode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
-    }
-
-    private static String describeError(String action, HttpResponse<String> response) {
-        String message;
-        try {
-            JsonObject json = GSON.fromJson(response.body(), JsonObject.class);
-            message = json != null && json.has("message") ? json.get("message").getAsString() : response.body();
-        } catch (RuntimeException e) {
-            message = response.body();
-        }
-        String hint = switch (response.statusCode()) {
-            case 401 -> " (check your token)";
-            case 403, 404 -> " (check the repository URL and that the token has Contents read/write access to it)";
-            default -> "";
-        };
-        return "GitHub " + action + " failed (HTTP " + response.statusCode() + "): " + message + hint;
-    }
-
-    /**
-     * Accepts "https://github.com/owner/repo" (with or without ".git", a trailing slash or a "/tree/..." suffix),
-     * the SSH form "git@github.com:owner/repo.git", or just "owner/repo".
-     */
-    static String[] parseRepoUrl(String url) {
-        if (url == null) {
-            return new String[]{"", ""};
-        }
-        String path = url.trim()
-                .replaceFirst("^https?://", "")
-                .replaceFirst("^(ssh://)?git@github\\.com[:/]", "")
-                .replaceFirst("^(www\\.)?github\\.com/", "")
-                .replaceFirst("\\.git$", "")
-                .replaceAll("/+$", "");
-        String[] parts = path.split("/");
-        if (parts.length < 2 || parts[0].isEmpty() || parts[1].isEmpty()) {
-            return new String[]{"", ""};
-        }
-        return new String[]{parts[0], parts[1]};
     }
 }

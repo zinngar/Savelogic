@@ -4,8 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.zinngar.savelogic.GitHubStorageProvider;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudSave;
+import com.zinngar.savelogic.CloudStorage;
+import com.zinngar.savelogic.CloudStorage.CloudSave;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.setup.SetupInstaller;
 import com.zinngar.savelogic.util.ZipUtil;
@@ -75,9 +75,9 @@ public final class SetupSync {
     // --- Upload ---
 
     public static void uploadSetup() {
-        GitHubStorageProvider provider = CloudStorageManager.getProvider();
+        CloudStorage provider = CloudStorageManager.getProvider();
         if (provider == null) {
-            CloudSync.toast("Upload failed", "Set up your GitHub repository in SaveLogic settings.");
+            CloudSync.toast("Upload failed", "Choose where to keep your cloud saves in SaveLogic settings.");
             return;
         }
         TransferStatus status = TransferStatus.INSTANCE;
@@ -100,7 +100,7 @@ public final class SetupSync {
                 .thenApply(ignored -> zipAndMods.getValue().size()))
           .whenComplete((modCount, error) -> {
               if (error == null) {
-                  status.succeed("Done! " + modCount + " mods and your configs are saved on GitHub.");
+                  status.succeed("Done! " + modCount + " mods and your configs are saved " + provider.where() + ".");
               } else {
                   SaveLogic.LOGGER.error("Setup upload failed", error);
                   status.fail("Failed: " + rootMessage(error));
@@ -170,9 +170,9 @@ public final class SetupSync {
 
     /** Looks up the cloud setup for this Minecraft version; calls back on the render thread. */
     public static void findSetup(Consumer<Optional<CloudSave>> onResult, Consumer<String> onError) {
-        GitHubStorageProvider provider = CloudStorageManager.getProvider();
+        CloudStorage provider = CloudStorageManager.getProvider();
         if (provider == null) {
-            onError.accept("Set up your GitHub repository in SaveLogic settings.");
+            onError.accept("Choose where to keep your cloud saves in SaveLogic settings.");
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -187,7 +187,7 @@ public final class SetupSync {
 
     /** Downloads the setup into the pending folder; calls onReady on the render thread when it can be installed. */
     public static void downloadSetup(CloudSave setup, Runnable onReady) {
-        GitHubStorageProvider provider = CloudStorageManager.getProvider();
+        CloudStorage provider = CloudStorageManager.getProvider();
         TransferStatus status = TransferStatus.INSTANCE;
         if (provider == null || !status.begin("Downloading mods & configs")) {
             CloudSync.toast("Download not started", "Wait for the current upload or download to finish.");

@@ -3,7 +3,7 @@
   "savelogic.menu.save": "Save World to Cloud",
   "savelogic.menu.load": "Load World from Cloud",
   "savelogic.menu.settings": "Settings",
-  "savelogic.message.not_configured": "Set your GitHub repository and token in Settings first.",
+  "savelogic.message.not_configured": "Choose where to keep your cloud saves in Settings first.",
   "savelogic.settings.title": "SaveLogic Settings",
   "savelogic.settings.repository": "Private GitHub repository URL",
   "savelogic.settings.token": "GitHub fine-grained token (Contents: read and write)",
@@ -34,5 +34,8 @@
   "savelogic.worlds.upload_now": "Upload Now",
   "savelogic.worlds.stop": "Stop Syncing",
   "savelogic.settings.update_check": "Update check",
-  "savelogic.update.pending": "The SaveLogic update will be installed when you close Minecraft."
+  "savelogic.update.pending": "The SaveLogic update will be installed when you close Minecraft.",
+  "savelogic.settings.folder": "Folder to keep saves in (for example a NAS share)",
+  "savelogic.settings.sftp_url": "SFTP server, like sftp://user@nas.local/minecraft",
+  "savelogic.settings.sftp_password": "SFTP password (empty: use this computer's SSH key)"
 }

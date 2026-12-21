@@ -1,7 +1,7 @@
 package com.zinngar.savelogic.gametest;
 
-import com.zinngar.savelogic.GitHubStorageProvider;
-import com.zinngar.savelogic.GitHubStorageProvider.Device;
+import com.zinngar.savelogic.CloudStorage;
+import com.zinngar.savelogic.CloudStorage.Device;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.client.SchematicSync;
 import com.zinngar.savelogic.schematics.SchematicSyncer;
@@ -46,7 +46,7 @@ public class SchematicsSyncTest implements FabricClientGameTest {
             SaveLogic.CONFIG.deviceName = MAC.name();
             SaveLogic.CONFIG.schematicsAutoSync = false; // Only the syncs below.
         });
-        GitHubStorageProvider github = new GitHubStorageProvider("o/r", "good-token");
+        CloudStorage github = CloudStorage.github("o/r", "good-token");
 
         Path gameDir = FabricLoader.getInstance().getGameDir();
         Path mac = gameDir.resolve("schematics");

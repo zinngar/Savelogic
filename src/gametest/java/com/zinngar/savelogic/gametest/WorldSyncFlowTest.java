@@ -1,8 +1,8 @@
 package com.zinngar.savelogic.gametest;
 
-import com.zinngar.savelogic.GitHubStorageProvider;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudWorld;
-import com.zinngar.savelogic.GitHubStorageProvider.Device;
+import com.zinngar.savelogic.CloudStorage;
+import com.zinngar.savelogic.CloudStorage.CloudWorld;
+import com.zinngar.savelogic.CloudStorage.Device;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.client.CloudSync;
 import com.zinngar.savelogic.client.SyncGate;
@@ -55,7 +55,7 @@ public class WorldSyncFlowTest implements FabricClientGameTest {
             SaveLogic.CONFIG.autoUpload = true;
             SaveLogic.CONFIG.keepVersions = 5;
         });
-        GitHubStorageProvider github = new GitHubStorageProvider("o/r", "good-token");
+        CloudStorage github = CloudStorage.github("o/r", "good-token");
 
         // A world to sync.
         TestWorldSave save;
@@ -138,7 +138,7 @@ public class WorldSyncFlowTest implements FabricClientGameTest {
         context.waitTicks(5);
     }
 
-    private static String uploadAsPc(GitHubStorageProvider github, String name, Path worldDir) {
+    private static String uploadAsPc(CloudStorage github, String name, Path worldDir) {
         try {
             Thread.sleep(1100); // Distinct version stamps.
             Path zip = Files.createTempFile("pc-upload", ".zip");
@@ -149,7 +149,7 @@ public class WorldSyncFlowTest implements FabricClientGameTest {
         }
     }
 
-    private static CloudWorld cloud(GitHubStorageProvider github, String name) {
+    private static CloudWorld cloud(CloudStorage github, String name) {
         List<CloudWorld> worlds = github.listWorlds().join();
         return worlds.stream().filter(w -> w.worldName().equals(name)).findFirst()
                 .orElseThrow(() -> new AssertionError("World not in cloud: " + name));

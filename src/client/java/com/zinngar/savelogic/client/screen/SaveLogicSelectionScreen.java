@@ -1,8 +1,8 @@
 package com.zinngar.savelogic.client.screen;
 
-import com.zinngar.savelogic.GitHubStorageProvider;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudSave;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudWorld;
+import com.zinngar.savelogic.CloudStorage;
+import com.zinngar.savelogic.CloudStorage.CloudSave;
+import com.zinngar.savelogic.CloudStorage.CloudWorld;
 import com.zinngar.savelogic.client.CloudStorageManager;
 import com.zinngar.savelogic.client.CloudSync;
 import com.zinngar.savelogic.client.CloudText;
@@ -40,7 +40,7 @@ public class SaveLogicSelectionScreen extends Screen {
     @Override
     public void added() {
         super.added();
-        GitHubStorageProvider provider = CloudStorageManager.getProvider();
+        CloudStorage provider = CloudStorageManager.getProvider();
         if (provider == null) {
             loading = false;
             setStatus(Component.translatable("savelogic.message.not_configured").getString(), true);

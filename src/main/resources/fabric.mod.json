@@ -3,7 +3,7 @@
   "id": "savelogic",
   "version": "${version}",
   "name": "SaveLogic",
-  "description": "Cloud saves for singleplayer: keep your worlds, mods and configs in sync between computers through your own private GitHub repository, with version history and fast change-only uploads. Also checks your mods for updates on Modrinth.",
+  "description": "Cloud saves for singleplayer: keep your worlds, mods and configs in sync between computers through your own private GitHub repository, a folder such as a NAS share, or an SFTP server, with version history and fast change-only uploads. Also checks your mods for updates on Modrinth.",
   "authors": [
     "zinngar"
   ],

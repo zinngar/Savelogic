@@ -2,10 +2,10 @@ package com.zinngar.savelogic.schematics;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import com.zinngar.savelogic.GitHubStorageProvider;
-import com.zinngar.savelogic.GitHubStorageProvider.Device;
-import com.zinngar.savelogic.GitHubStorageProvider.SchematicCloud;
-import com.zinngar.savelogic.GitHubStorageProvider.SchematicFile;
+import com.zinngar.savelogic.CloudStorage;
+import com.zinngar.savelogic.CloudStorage.Device;
+import com.zinngar.savelogic.CloudStorage.SchematicCloud;
+import com.zinngar.savelogic.CloudStorage.SchematicFile;
 import com.zinngar.savelogic.mods.ModrinthClient;
 import com.zinngar.savelogic.util.ZipUtil;
 
@@ -60,7 +60,7 @@ public final class SchematicSyncer {
     private static final Gson GSON = new Gson();
     private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
 
-    private final GitHubStorageProvider github;
+    private final CloudStorage github;
     private final Path folder;
     private final Path stateFile;
     private final Path backupRoot;
@@ -70,7 +70,7 @@ public final class SchematicSyncer {
      * folder is the schematics folder, stateFile where this computer remembers the last sync, backupRoot where
      * deleted local schematics are moved to.
      */
-    public SchematicSyncer(GitHubStorageProvider github, Path folder, Path stateFile, Path backupRoot, Device device) {
+    public SchematicSyncer(CloudStorage github, Path folder, Path stateFile, Path backupRoot, Device device) {
         this.github = github;
         this.folder = folder;
         this.stateFile = stateFile;
@@ -87,7 +87,7 @@ public final class SchematicSyncer {
         cloud.files().forEach(f -> remote.put(f.path(), f));
         Map<String, String> devices = new LinkedHashMap<>(cloud.devices());
 
-        Long release = cloud.releaseId();
+        String release = cloud.groupId();
         Map<String, String> newBase = new TreeMap<>();
         int uploaded = 0, downloaded = 0, deleted = 0, keptBoth = 0;
         Path backup = null;
@@ -146,7 +146,7 @@ public final class SchematicSyncer {
 
         if (!uploads.isEmpty()) {
             if (release == null) {
-                release = github.ensureSchematicsRelease(cloud);
+                release = github.ensureSchematicsGroup(cloud);
             }
             for (String path : uploads) {
                 String sha = local.get(path);

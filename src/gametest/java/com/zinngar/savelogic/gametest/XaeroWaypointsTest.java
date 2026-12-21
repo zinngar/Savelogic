@@ -1,7 +1,7 @@
 package com.zinngar.savelogic.gametest;
 
-import com.zinngar.savelogic.GitHubStorageProvider;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudWorld;
+import com.zinngar.savelogic.CloudStorage;
+import com.zinngar.savelogic.CloudStorage.CloudWorld;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.client.CloudSync;
 import com.zinngar.savelogic.client.TransferStatus;
@@ -49,7 +49,7 @@ public class XaeroWaypointsTest implements FabricClientGameTest {
             SaveLogic.CONFIG.keepVersions = 5;
             SaveLogic.CONFIG.schematicsAutoSync = false;
         });
-        GitHubStorageProvider github = new GitHubStorageProvider("o/r", "good-token");
+        CloudStorage github = CloudStorage.github("o/r", "good-token");
         Path gameDir = FabricLoader.getInstance().getGameDir();
         Path minimap = gameDir.resolve("xaero").resolve("minimap");
 
@@ -199,7 +199,7 @@ public class XaeroWaypointsTest implements FabricClientGameTest {
         }
     }
 
-    private static CloudWorld cloud(GitHubStorageProvider github, String name) {
+    private static CloudWorld cloud(CloudStorage github, String name) {
         return github.findWorld(name).join().orElseThrow(() -> new AssertionError("World not in cloud: " + name));
     }
 
