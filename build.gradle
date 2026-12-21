@@ -14,8 +14,15 @@ dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-    // HTTP uses java.net.http and JSON uses the Gson that ships with Minecraft,
-    // so nothing needs to be bundled into the jar.
+    // HTTP uses java.net.http and JSON uses the Gson that ships with Minecraft.
+    // SFTP storage uses JSch, which has no dependencies of its own; it is bundled into the mod jar.
+    implementation "com.github.mwiede:jsch:${project.jsch_version}"
+    include "com.github.mwiede:jsch:${project.jsch_version}"
+
+    // Unit tests (not in the mod jar): storage round trips against a folder and a real SFTP server.
+    testImplementation "org.junit.jupiter:junit-jupiter:6.1.3"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:6.1.3"
+    testImplementation "org.apache.sshd:sshd-sftp:2.20.1"
 }
 
 jar {
@@ -31,6 +38,10 @@ processResources {
     filesMatching("fabric.mod.json") {
         expand "version": version
     }
+}
+
+test {
+    useJUnitPlatform()
 }
 
 tasks.withType(JavaCompile).configureEach {

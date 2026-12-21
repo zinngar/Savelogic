@@ -1,10 +1,10 @@
 package com.zinngar.savelogic.client;
 
-import com.zinngar.savelogic.GitHubStorageProvider;
+import com.zinngar.savelogic.CloudStorage;
 import com.zinngar.savelogic.backup.AutoBackupManager;
-import com.zinngar.savelogic.GitHubStorageProvider.Chain;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudSave;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudWorld;
+import com.zinngar.savelogic.CloudStorage.Chain;
+import com.zinngar.savelogic.CloudStorage.CloudSave;
+import com.zinngar.savelogic.CloudStorage.CloudWorld;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.client.screen.ChoiceScreen;
 import com.zinngar.savelogic.client.screen.ChoiceScreen.Choice;
@@ -51,9 +51,9 @@ public class CloudSync {
      * upload asks what to do (returning to returnTo afterwards); an automatic one doesn't overwrite and says so.
      */
     public static void uploadWorld(String folder, boolean automatic, Screen returnTo) {
-        GitHubStorageProvider provider = CloudStorageManager.getProvider();
+        CloudStorage provider = CloudStorageManager.getProvider();
         if (provider == null) {
-            toast("Cloud save failed", "Set up your GitHub repository in SaveLogic settings.");
+            toast("Cloud save failed", "Choose where to keep your cloud saves in SaveLogic settings.");
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -117,7 +117,7 @@ public class CloudSync {
      * (world, if known, is that cloud world), otherwise a full copy.
      */
     private static void upload(String folder, String cloudName, CloudWorld world) {
-        GitHubStorageProvider provider = CloudStorageManager.getProvider();
+        CloudStorage provider = CloudStorageManager.getProvider();
         TransferStatus status = TransferStatus.INSTANCE;
         if (!status.isActive() && !status.begin("Saving \"" + folder + "\" to cloud")) {
             return;
@@ -172,7 +172,7 @@ public class CloudSync {
                 status.succeed("\"" + cloudName + "\" is already up to date in the cloud.");
             } else {
                 new WorldSyncMarker(cloudName, uploaded.stamp(), uploaded.prepared().manifest()).write(worldDir);
-                status.succeed("Done! \"" + cloudName + "\" is saved on GitHub"
+                status.succeed("Done! \"" + cloudName + "\" is saved " + provider.where()
                         + (uploaded.prepared().parent() != null ? " (only the changes were uploaded)." : "."));
             }
         });
@@ -258,7 +258,7 @@ public class CloudSync {
     }
 
     private static void fetch(CloudWorld world, CloudSave version, String folder, boolean replace, Consumer<String> onDone) {
-        GitHubStorageProvider provider = CloudStorageManager.getProvider();
+        CloudStorage provider = CloudStorageManager.getProvider();
         TransferStatus status = TransferStatus.INSTANCE;
         if (provider == null || !status.begin("Loading \"" + world.worldName() + "\" from cloud")) {
             toast("Download not started", "Wait for the current upload or download to finish.");
@@ -275,7 +275,7 @@ public class CloudSync {
                 // If this copy is exactly a version in the target's history, only the newer changes are needed and can
                 // be applied in place: nothing is lost because the cloud already has this copy.
                 String have = replace ? unchangedSyncedStamp(local, world, status) : null;
-                Chain chain = GitHubStorageProvider.chain(world, version, have);
+                Chain chain = CloudStorage.chain(world, version, have);
                 // The download goes to the temp folder, then unpacks next to the saves into about as much again.
                 String forWorld = "to load \"" + world.worldName() + "\"";
                 long download = chain.versions().stream().mapToLong(CloudSave::size).sum();
@@ -371,7 +371,7 @@ public class CloudSync {
     private static String unchangedSyncedStamp(Path local, CloudWorld world, TransferStatus status) throws Exception {
         Optional<WorldSyncMarker> marker = WorldSyncMarker.readLinked(local);
         if (marker.isEmpty() || marker.get().files() == null
-                || !GitHubStorageProvider.worldKey(marker.get().cloudName()).equals(world.key())) {
+                || !CloudStorage.worldKey(marker.get().cloudName()).equals(world.key())) {
             return null;
         }
         WorldManifest now = WorldManifest.scan(local, marker.get().files(), status);
@@ -380,7 +380,7 @@ public class CloudSync {
 
     // --- Helpers ---
 
-    public static GitHubStorageProvider.Device device() {
+    public static CloudStorage.Device device() {
         return SaveLogic.CONFIG.device();
     }
 
@@ -389,7 +389,7 @@ public class CloudSync {
     }
 
     static Optional<CloudWorld> find(List<CloudWorld> worlds, String cloudName) {
-        String key = GitHubStorageProvider.worldKey(cloudName);
+        String key = CloudStorage.worldKey(cloudName);
         return worlds.stream().filter(world -> world.key().equals(key)).findFirst();
     }
 

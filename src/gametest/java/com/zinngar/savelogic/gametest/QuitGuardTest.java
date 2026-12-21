@@ -1,7 +1,7 @@
 package com.zinngar.savelogic.gametest;
 
-import com.zinngar.savelogic.GitHubStorageProvider;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudWorld;
+import com.zinngar.savelogic.CloudStorage;
+import com.zinngar.savelogic.CloudStorage.CloudWorld;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.client.CloudSync;
 import com.zinngar.savelogic.client.QuitGuard;
@@ -92,7 +92,7 @@ public class QuitGuardTest implements FabricClientGameTest {
         check(QuitGuard.state() == QuitGuard.State.NONE, "Back to Menu returns to the game");
 
         // Closing the window from inside a world.
-        GitHubStorageProvider github = new GitHubStorageProvider("o/r", "good-token");
+        CloudStorage github = CloudStorage.github("o/r", "good-token");
         Path worldDir;
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             worldDir = world.getWorldSave().getSaveDirectory();
@@ -121,7 +121,7 @@ public class QuitGuardTest implements FabricClientGameTest {
         context.waitTicks(20 * 6);
     }
 
-    private static CloudWorld cloud(GitHubStorageProvider github, String name) {
+    private static CloudWorld cloud(CloudStorage github, String name) {
         return github.findWorld(name).join().orElseThrow(() -> new AssertionError("World not in cloud: " + name));
     }
 

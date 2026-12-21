@@ -1,9 +1,9 @@
 package com.zinngar.savelogic.client;
 
-import com.zinngar.savelogic.GitHubStorageProvider;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudSave;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudWorld;
-import com.zinngar.savelogic.GitHubStorageProvider.Lock;
+import com.zinngar.savelogic.CloudStorage;
+import com.zinngar.savelogic.CloudStorage.CloudSave;
+import com.zinngar.savelogic.CloudStorage.CloudWorld;
+import com.zinngar.savelogic.CloudStorage.Lock;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.client.screen.ChoiceScreen;
 import com.zinngar.savelogic.client.screen.ChoiceScreen.Choice;
@@ -47,7 +47,7 @@ public final class SyncGate {
             }
             Path worldDir = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
             Optional<WorldSyncMarker> marker = WorldSyncMarker.readLinked(worldDir);
-            GitHubStorageProvider provider = CloudStorageManager.getProvider();
+            CloudStorage provider = CloudStorageManager.getProvider();
             if (marker.isEmpty() || provider == null) {
                 return;
             }
@@ -74,7 +74,7 @@ public final class SyncGate {
         if (System.currentTimeMillis() - cloudKeysFetchedAt > CLOUD_NAMES_TTL_MS) {
             return null;
         }
-        return cloudKeys.contains(GitHubStorageProvider.worldKey(name));
+        return cloudKeys.contains(CloudStorage.worldKey(name));
     }
 
     /**
@@ -82,7 +82,7 @@ public final class SyncGate {
      * itself once the cloud check is done), false to let the game open it normally.
      */
     public static boolean interceptOpen(String levelId, Screen listScreen) {
-        GitHubStorageProvider provider = CloudStorageManager.getProvider();
+        CloudStorage provider = CloudStorageManager.getProvider();
         if (provider == null) {
             return false;
         }
@@ -217,7 +217,7 @@ public final class SyncGate {
 
     /** Opens the world the same way the world list does, first marking it as open on this computer. */
     private static void open(String levelId, String cloudName, Screen listScreen, boolean lock) {
-        GitHubStorageProvider provider = CloudStorageManager.getProvider();
+        CloudStorage provider = CloudStorageManager.getProvider();
         if (lock && provider != null) {
             provider.setLock(cloudName, CloudSync.device(), true).exceptionally(error -> {
                 SaveLogic.LOGGER.warn("Could not mark {} as open on this computer: {}", cloudName, error.getMessage());

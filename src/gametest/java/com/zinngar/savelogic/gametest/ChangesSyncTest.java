@@ -1,9 +1,9 @@
 package com.zinngar.savelogic.gametest;
 
-import com.zinngar.savelogic.GitHubStorageProvider;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudSave;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudWorld;
-import com.zinngar.savelogic.GitHubStorageProvider.Device;
+import com.zinngar.savelogic.CloudStorage;
+import com.zinngar.savelogic.CloudStorage.CloudSave;
+import com.zinngar.savelogic.CloudStorage.CloudWorld;
+import com.zinngar.savelogic.CloudStorage.Device;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.client.CloudSync;
 import com.zinngar.savelogic.client.SyncGate;
@@ -57,7 +57,7 @@ public class ChangesSyncTest implements FabricClientGameTest {
             SaveLogic.CONFIG.autoUpload = true;
             SaveLogic.CONFIG.keepVersions = 5;
         });
-        GitHubStorageProvider github = new GitHubStorageProvider("o/r", "good-token");
+        CloudStorage github = CloudStorage.github("o/r", "good-token");
 
         Path worldDir;
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
@@ -139,7 +139,7 @@ public class ChangesSyncTest implements FabricClientGameTest {
         write(worldDir.resolve("data/savelogic-test-2.dat"), 500);
         upload(context, folder);
         CloudWorld trimmed = cloud(github, folder);
-        GitHubStorageProvider.Chain chain = GitHubStorageProvider.chain(trimmed, trimmed.newest(), null);
+        CloudStorage.Chain chain = CloudStorage.chain(trimmed, trimmed.newest(), null);
         check(chain.versions().get(0).isFull(), "with keep=1 the full copy the latest version builds on is still there ("
                 + trimmed.versions().size() + " versions kept for a chain of " + chain.versions().size() + ")");
         context.runOnClient(mc -> SaveLogic.CONFIG.keepVersions = 5);
@@ -207,7 +207,7 @@ public class ChangesSyncTest implements FabricClientGameTest {
     }
 
     /** Simulates the other computer: copies this world, adds a file, and uploads just that change. */
-    private static String uploadChangesAsPc(GitHubStorageProvider github, String name, Path worldDir, String newFile) {
+    private static String uploadChangesAsPc(CloudStorage github, String name, Path worldDir, String newFile) {
         try {
             Thread.sleep(5);
             Path pcCopy = Files.createTempDirectory("pc-copy");
@@ -236,7 +236,7 @@ public class ChangesSyncTest implements FabricClientGameTest {
         }
     }
 
-    private static CloudWorld cloud(GitHubStorageProvider github, String name) {
+    private static CloudWorld cloud(CloudStorage github, String name) {
         return github.findWorld(name).join().orElseThrow(() -> new AssertionError("World not in cloud: " + name));
     }
 

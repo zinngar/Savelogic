@@ -1,7 +1,7 @@
 package com.zinngar.savelogic.client.screen;
 
-import com.zinngar.savelogic.GitHubStorageProvider.CloudSave;
-import com.zinngar.savelogic.GitHubStorageProvider.CloudWorld;
+import com.zinngar.savelogic.CloudStorage.CloudSave;
+import com.zinngar.savelogic.CloudStorage.CloudWorld;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.client.CloudSync;
 import com.zinngar.savelogic.client.CloudText;

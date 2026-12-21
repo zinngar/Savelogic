@@ -2,7 +2,7 @@ package com.zinngar.savelogic.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.zinngar.savelogic.GitHubStorageProvider;
+import com.zinngar.savelogic.CloudStorage;
 import com.zinngar.savelogic.SaveLogic;
 import com.zinngar.savelogic.util.CryptoUtils;
 import net.fabricmc.loader.api.FabricLoader;
@@ -36,10 +36,19 @@ public class Config {
     public String deviceId = "";
     /** Name shown for this computer in version lists and lock warnings. */
     public String deviceName = "";
+    /** Where cloud saves are kept: {@link #GITHUB}, {@link #FOLDER} (for example a NAS share) or {@link #SFTP}. */
+    public String storage = GITHUB;
     public GitHubConfig github = new GitHubConfig();
+    /** The folder to keep saves in, for folder storage. */
+    public String folderPath = "";
+    public SftpConfig sftp = new SftpConfig();
 
-    public GitHubStorageProvider.Device device() {
-        return new GitHubStorageProvider.Device(deviceId, deviceName.isBlank() ? defaultDeviceName() : deviceName);
+    public static final String GITHUB = "github";
+    public static final String FOLDER = "folder";
+    public static final String SFTP = "sftp";
+
+    public CloudStorage.Device device() {
+        return new CloudStorage.Device(deviceId, deviceName.isBlank() ? defaultDeviceName() : deviceName);
     }
 
     static String defaultDeviceName() {
@@ -86,6 +95,13 @@ public class Config {
         public String personalAccessToken = "";
     }
 
+    public static class SftpConfig {
+        /** Like sftp://user@nas.local/volume1/minecraft. */
+        public String url = "";
+        /** Encrypted on disk, like the GitHub token. */
+        public String password = "";
+    }
+
     public static Path configFile() {
         return FabricLoader.getInstance().getConfigDir().resolve("savelogic.json");
     }
@@ -102,7 +118,17 @@ public class Config {
                 if (config.github == null) {
                     config.github = new GitHubConfig();
                 }
+                if (config.sftp == null) {
+                    config.sftp = new SftpConfig();
+                }
+                if (config.storage == null || !java.util.List.of(GITHUB, FOLDER, SFTP).contains(config.storage)) {
+                    config.storage = GITHUB;
+                }
+                if (config.folderPath == null) {
+                    config.folderPath = "";
+                }
                 config.github.personalAccessToken = CryptoUtils.decrypt(config.github.personalAccessToken);
+                config.sftp.password = CryptoUtils.decrypt(config.sftp.password);
                 if (config.fillDefaults()) {
                     config.save();
                 }
@@ -132,6 +158,10 @@ public class Config {
         onDisk.deviceName = this.deviceName;
         onDisk.github.repositoryUrl = this.github.repositoryUrl;
         onDisk.github.personalAccessToken = CryptoUtils.encrypt(this.github.personalAccessToken);
+        onDisk.storage = this.storage;
+        onDisk.folderPath = this.folderPath;
+        onDisk.sftp.url = this.sftp.url;
+        onDisk.sftp.password = CryptoUtils.encrypt(this.sftp.password);
 
         Path file = configFile();
         try {
